@@ -13,7 +13,7 @@ import { EventEmitter } from 'node:events'
 import { createHash } from 'node:crypto'
 import HID from 'node-hid'
 import { GAMEPAD_AXES } from './gamepad.js'
-import { createXboxState, parseXboxReport, XBOX_BUTTON_IDS, type XboxState } from './xbox-report.js'
+import { createXboxState, parseXboxReport, xboxInput, XBOX_BUTTONS } from './xbox-report.js'
 import {
 	createIcadeState,
 	icadeStick,
@@ -22,13 +22,7 @@ import {
 	ICADE_BUTTON_IDS,
 	type IcadeState,
 } from './icade.js'
-import type {
-	ControlDescriptor,
-	ControllerInfo,
-	ControllerInput,
-	ControllerSource,
-	ControllerSourceEvents,
-} from './types.js'
+import type { ControlDescriptor, ControllerInfo, ControllerSource, ControllerSourceEvents } from './types.js'
 
 interface HidProduct {
 	vendorId: number
@@ -54,28 +48,6 @@ export const HID_PRODUCTS: HidProduct[] = [
 	...xbox('Xbox Adaptive Controller', [0x0b0a, 0x0b0c]),
 	{ vendorId: APPLE_BLE, productId: 0x014c, name: 'Magicsee R1', protocol: 'icade', productName: 'Magicsee R1' },
 ]
-
-const XBOX_BUTTON_LABELS: Record<(typeof XBOX_BUTTON_IDS)[number], string> = {
-	south: 'A',
-	east: 'B',
-	west: 'X',
-	north: 'Y',
-	lb: 'Left bumper',
-	rb: 'Right bumper',
-	lt: 'Left trigger',
-	rt: 'Right trigger',
-	select: 'View',
-	start: 'Menu',
-	ls: 'Left stick press',
-	rs: 'Right stick press',
-	up: 'D-pad up',
-	down: 'D-pad down',
-	left: 'D-pad left',
-	right: 'D-pad right',
-	home: 'Xbox button',
-	share: 'Share',
-}
-const XBOX_BUTTONS: ControlDescriptor[] = XBOX_BUTTON_IDS.map((id) => ({ id, label: XBOX_BUTTON_LABELS[id] }))
 
 const ICADE_AXES: ControlDescriptor[] = [
 	{ id: 'leftX', label: 'Stick ↔' },
@@ -141,19 +113,6 @@ interface Attached {
 	usb: { vendorId: number; productId: number }
 	/** Undoes anything the protocol set going, such as a ramp timer */
 	release?: () => void
-}
-
-function xboxInput(s: XboxState): ControllerInput {
-	return {
-		axes: {
-			leftX: s.leftX,
-			leftY: s.leftY,
-			rightX: s.rightX,
-			rightY: s.rightY,
-			triggers: s.rightTrigger - s.leftTrigger,
-		},
-		buttons: { ...s.buttons },
-	}
 }
 
 export class HidSource extends EventEmitter<ControllerSourceEvents> implements ControllerSource {

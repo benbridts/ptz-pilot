@@ -19,6 +19,7 @@ import {
 import { DjiSource, DJI_VENDOR_ID } from './controllers/dji.js'
 import { GamepadSource, type RawGamepad } from './controllers/gamepad.js'
 import { HidSource } from './controllers/hid.js'
+import { GipUsbSource } from './controllers/gip-usb.js'
 import { createTray, DEVELOPER_URL, type TrayHandle } from './tray.js'
 import { ApiServer } from './api.js'
 import { discover } from './onvif/discovery.js'
@@ -291,11 +292,15 @@ app.whenReady().then(() => {
 
 	const hid = new HidSource()
 	hid.setBlockedHandler((name) => void askForInputMonitoring(name))
+	// Wired Xbox/GIP controllers macOS has no driver for, read over raw USB
+	const gip = new GipUsbSource()
+	// A controller the HID source already drives (e.g. over Bluetooth) must not be opened here too
+	gip.setClaimCheck((vendorId, productId) => hid.claims(vendorId, productId))
 	const gamepads = new GamepadSource()
-	// Pads handled over HID also appear to the Gamepad API; drive them from HID only
-	gamepads.setClaimCheck((vendorId, productId) => hid.claims(vendorId, productId))
+	// Pads handled over HID or raw USB also appear to the Gamepad API; drive them from there only
+	gamepads.setClaimCheck((vendorId, productId) => hid.claims(vendorId, productId) || gip.claims(vendorId, productId))
 
-	engine = new Engine(new SettingsStore(app.getPath('userData')), [new DjiSource(), hid, gamepads])
+	engine = new Engine(new SettingsStore(app.getPath('userData')), [new DjiSource(), hid, gip, gamepads])
 	api = new ApiServer(engine, app.getVersion())
 	registerIpc(engine, gamepads, api)
 	engine.start()

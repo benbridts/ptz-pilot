@@ -4,7 +4,7 @@
 		"module": "Node16",
 		"moduleResolution": "Node16",
 		"lib": ["ES2023"],
-		"types": ["node"],
+		"types": ["node", "w3c-web-usb"],
 		"strict": true,
 		"noUnusedLocals": true,
 		"skipLibCheck": true,

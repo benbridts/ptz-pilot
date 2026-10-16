@@ -9,6 +9,7 @@
  * The GIP layout was read off a Series X|S controller over USB on macOS. The Bluetooth layout has
  * not been verified on hardware yet.
  */
+import type { ControlDescriptor, ControllerInput } from './types.js'
 
 export const XBOX_BUTTON_IDS = [
 	'south',
@@ -63,8 +64,11 @@ const GIP_COMMAND_INPUT = 0x20
 const GIP_COMMAND_GUIDE = 0x07
 const BLUETOOTH_REPORT_ID = 0x01
 
-const GIP_OFFSET = { buttons: 4, leftTrigger: 6, rightTrigger: 8, leftX: 10, leftY: 12, rightX: 14, rightY: 16 }
+const GIP_OFFSET = { buttons: 4, leftTrigger: 6, rightTrigger: 8, leftX: 10, leftY: 12, rightX: 14, rightY: 16, share: 18 }
+/** Up to the sticks; the Share byte that follows is optional, so it isn't required for a valid report */
 const GIP_INPUT_LENGTH = 18
+/** The Share button isn't in the 16-bit button field; it arrives in a byte of its own after the sticks */
+const GIP_SHARE_BIT = 0x01
 const GIP_GUIDE_STATE = 4
 const GIP_GUIDE_LENGTH = 5
 const STICK_MAX = 32767
@@ -151,6 +155,8 @@ export function parseXboxReport(data: Buffer, state: XboxState): boolean {
 		state.leftY = signed(data.readInt16LE(GIP_OFFSET.leftY), STICK_MAX)
 		state.rightX = signed(data.readInt16LE(GIP_OFFSET.rightX), STICK_MAX)
 		state.rightY = signed(data.readInt16LE(GIP_OFFSET.rightY), STICK_MAX)
+		// Share sits past the sticks; older/short reports omit it, so treat a missing byte as not pressed
+		state.buttons.share = data.length > GIP_OFFSET.share && (data[GIP_OFFSET.share] & GIP_SHARE_BIT) !== 0
 		setTriggerButtons(state)
 		return true
 	}
@@ -189,4 +195,68 @@ function parseBluetooth(body: Buffer, state: XboxState): void {
 function setTriggerButtons(state: XboxState): void {
 	state.buttons.lt = state.leftTrigger >= TRIGGER_PRESS
 	state.buttons.rt = state.rightTrigger >= TRIGGER_PRESS
+}
+
+// --- Shared descriptors ---------------------------------------------------------
+
+/**
+ * The GIP power-on command (0x05). An Xbox/GIP controller lights up but stays silent until it
+ * receives this; then it streams 0x20 input reports. Sent on the interrupt OUT endpoint.
+ */
+export const GIP_POWER_ON = Buffer.from([0x05, 0x20, 0x00, 0x01, 0x00])
+
+/**
+ * The GIP guide-button LED command (0x0a). Lights the Xbox button steady at full brightness.
+ *
+ * Wire layout, matching the raw-USB GIP protocol (medusalix/xone): a 4-byte header of command,
+ * options (0x20 = internal), sequence (any non-zero value), and payload length (3), followed by
+ * the 3-byte LED payload of a reserved 0x00, the mode (0x01 = on/steady) and the brightness. The
+ * brightness runs 0x00-0x2f (0-47 per MS-GIPUSB); 0x0c is a quarter of full, i.e. ~25%.
+ *
+ * Controllers do not keep this across a reconnect, so it is re-sent each time one is opened.
+ */
+export const GIP_LED_ON = Buffer.from([0x0a, 0x20, 0x01, 0x03, 0x00, 0x01, 0x0c])
+
+/**
+ * The GIP guide-button LED command (0x0a) with mode 0x00, which turns the Xbox button off. The
+ * brightness byte is unused once off. Sent on teardown so the light does not stay lit after exit.
+ */
+export const GIP_LED_OFF = Buffer.from([0x0a, 0x20, 0x01, 0x03, 0x00, 0x00, 0x00])
+
+const XBOX_BUTTON_LABELS: Record<XboxButton, string> = {
+	south: 'A',
+	east: 'B',
+	west: 'X',
+	north: 'Y',
+	lb: 'Left bumper',
+	rb: 'Right bumper',
+	lt: 'Left trigger',
+	rt: 'Right trigger',
+	select: 'View',
+	start: 'Menu',
+	ls: 'Left stick press',
+	rs: 'Right stick press',
+	up: 'D-pad up',
+	down: 'D-pad down',
+	left: 'D-pad left',
+	right: 'D-pad right',
+	home: 'Xbox button',
+	share: 'Share',
+}
+
+/** The buttons an Xbox controller offers for assignment, in a stable order */
+export const XBOX_BUTTONS: ControlDescriptor[] = XBOX_BUTTON_IDS.map((id) => ({ id, label: XBOX_BUTTON_LABELS[id] }))
+
+/** Turn decoded Xbox state into the engine's axis/button input */
+export function xboxInput(s: XboxState): ControllerInput {
+	return {
+		axes: {
+			leftX: s.leftX,
+			leftY: s.leftY,
+			rightX: s.rightX,
+			rightY: s.rightY,
+			triggers: s.rightTrigger - s.leftTrigger,
+		},
+		buttons: { ...s.buttons },
+	}
 }

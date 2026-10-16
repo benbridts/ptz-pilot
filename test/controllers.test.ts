@@ -62,19 +62,27 @@ test('gamepad source: a pad that disappears is reported lost and disconnected', 
 })
 
 test('xbox over USB (GIP): sticks, triggers and buttons', () => {
-	const report = Buffer.alloc(18)
+	const report = Buffer.alloc(19)
 	report[0] = 0x20
 	report.writeUInt16LE((1 << 4) | (1 << 12), 4) // A and left bumper
 	report.writeUInt16LE(1023, 8) // right trigger fully
 	report.writeInt16LE(32767, 10) // left stick full right
 	report.writeInt16LE(-32767, 16) // right stick full down
+	report[18] = 0x01 // share
 	const state = createXboxState()
 	assert.equal(parseXboxReport(report, state), true)
 	assert.equal(state.buttons.south, true)
 	assert.equal(state.buttons.lb, true)
 	assert.equal(state.buttons.rt, true)
+	assert.equal(state.buttons.share, true)
 	assert.equal(state.leftX, 1)
 	assert.equal(state.rightY, -1)
+
+	// A short report without the Share byte still decodes, with Share simply not pressed
+	const short = Buffer.alloc(18)
+	short[0] = 0x20
+	assert.equal(parseXboxReport(short, state), true)
+	assert.equal(state.buttons.share, false)
 
 	const guide = Buffer.from([0x07, 0, 0, 0, 1])
 	assert.equal(parseXboxReport(guide, state), true)
